@@ -5,11 +5,9 @@ import axios from 'axios'
 import Home from './pages/home.jsx'
 import Auth from './pages/Auth.jsx'
 import { setUserData } from './redux/userSlice.js'
-import { serverUrl } from './config.js'
-import InterviewPage from './pages/InterviewPage.jsx'
-import InterviewHistory from './pages/InterviewHistory.jsx'
-import Pricing from './pages/pricing.jsx'
-import InterviewReport from './pages/InterviewReport.jsx'
+
+export const serverUrl = "http://localhost:8000"
+
 
 function App() {
 
@@ -17,8 +15,8 @@ function App() {
   useEffect(() => {
     const getUser = async () => {
       try {
-        const result = await axios.get(`${serverUrl}/api/user/currentUser`, { withCredentials: true });
-        dispatch(setUserData(result.data.user));
+        const result = await axios.get(`${serverUrl}/api/user/currentUser`, { withCredentials: true })
+       dispatch(setUserData(result.data.user));
       } catch (error) {
         console.error("Error fetching current user:", error)
         dispatch(setUserData(null));
@@ -31,12 +29,7 @@ function App() {
     <Routes>
 
       <Route path='/' element={<Home />} />
-      <Route path='/auth' element={<Auth />} />
-      <Route path='/interview' element={<InterviewPage />} />
-      <Route path='/history' element={<InterviewHistory />} />
-      <Route path='/pricing' element={<Pricing />} />
-      <Route path='/report/:id' element={<InterviewReport />} />
-
+      <Route path='/auth' element={<Auth/>} />
 
     </Routes>
   )

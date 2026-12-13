@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Build outputs
+dist/
+**/dist/
+dist-ssr/
+
+# Environment & secrets
+.env
+.env.*
+**/.env
+**/.env.*
+*-Anubhav.env
+
+# Database backups & archives
+backups/
+*.archive.gz
+*.gz
+*.bson
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# OS & Editor
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea/
