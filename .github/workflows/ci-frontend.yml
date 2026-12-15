@@ -54,6 +54,7 @@ jobs:
 
       - name: Build production bundle
         env:
-          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_RAZORPAY_KEY_ID: ${{ secrets.VITE_RAZORPAY_KEY_ID }}
           VITE_SERVER_URL: ${{ vars.VITE_SERVER_URL || 'http://localhost:8000' }}
         run: npm run build
