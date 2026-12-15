@@ -1,0 +1,72 @@
+name: Docker CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - "backend/**"
+      - "mongo/**"
+      - "docker-compose.yml"
+      - ".github/workflows/ci-docker.yml"
+  push:
+    branches-ignore:
+      - main
+    paths:
+      - "frontend/**"
+      - "backend/**"
+      - "mongo/**"
+      - "docker-compose.yml"
+      - ".github/workflows/ci-docker.yml"
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker-ci:
+    name: Validate Compose & Build Docker Images
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Validate docker-compose.yml
+        env:
+          MONGO_ROOT_USER: ci_root
+          MONGO_ROOT_PASSWORD: ci_root_password
+          MONGO_APP_USER: ci_app
+          MONGO_APP_PASSWORD: ci_app_password
+          MONGO_DB_NAME: interviewer_rk
+        run: docker compose config --quiet
+
+      - name: Build backend Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: false
+          tags: ai-interview-backend:ci
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build frontend Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend/vite-project
+          file: ./frontend/vite-project/Dockerfile
+          push: false
+          tags: ai-interview-frontend:ci
+          build-args: |
+            VITE_SERVER_URL=http://localhost:8000
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend

@@ -112,3 +112,14 @@ docker compose --profile debug up -d  # Start with Mongo Express (http://localho
 ```
 
 > **Warning:** `docker compose down -v` deletes the `mongo_data` volume and erases the local database.
+
+---
+
+## ⚙️ CI/CD Pipeline
+
+Automated with GitHub Actions (see [CI_CD_SETUP.md](./CI_CD_SETUP.md) for full details):
+
+- **Frontend CI** (`.github/workflows/ci-frontend.yml`): `npm ci`, `npm run lint` (`oxlint`), `npm run build`
+- **Backend CI** (`.github/workflows/ci-backend.yml`): `npm ci`, `node --check`, startup smoke test against `mongo:7`
+- **Docker CI** (`.github/workflows/ci-docker.yml`): `docker compose config --quiet` + Buildx builds
+- **CD & GHCR** (`.github/workflows/cd-deploy.yml`): On `push` to `main`, gates on all 3 CI workflows, pushes images to `ghcr.io`, and deploys to Railway / Vercel.

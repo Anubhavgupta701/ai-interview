@@ -1,0 +1,89 @@
+name: Backend CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/ci-backend.yml"
+  push:
+    branches-ignore:
+      - main
+    paths:
+      - "backend/**"
+      - ".github/workflows/ci-backend.yml"
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-ci:
+    name: Validate & Smoke-Test Backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' | grep -q 1"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Syntax-check server and modules
+        run: |
+          node --check server.js
+          for f in controllers/*.js dB/*.js midleware/*.js models/*.js routes/*.js services/*.js; do
+            [ -e "$f" ] || continue
+            case "$f" in *-Anubhav.js) continue ;; esac
+            node --check "$f"
+          done
+
+      - name: Smoke-test backend startup against MongoDB
+        env:
+          PORT: 8000
+          NODE_ENV: test
+          MONGO_URL: mongodb://127.0.0.1:27017/interviewer_rk_ci
+          JWT_SECRET: ci_ephemeral_jwt_secret
+          CORS_ORIGIN: http://localhost:5173
+        run: |
+          node server.js &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+
+          for i in $(seq 1 15); do
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8000/api/user/currentUser || echo "000")
+            if [ "$STATUS" != "000" ] && [ "$STATUS" -lt 500 ]; then
+              echo "Backend responded with HTTP $STATUS"
+              exit 0
+            fi
+            sleep 1
+          done
+
+          echo "Backend failed startup smoke test (last status: $STATUS)"
+          exit 1
