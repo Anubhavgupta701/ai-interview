@@ -27,6 +27,22 @@ services:
       - app_network
     restart: unless-stopped
 
+  redis:
+    image: redis:7-alpine
+    container_name: ai-interview-redis
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - app_network
+    restart: unless-stopped
+
   backend:
     build:
       context: ./backend
@@ -41,9 +57,38 @@ services:
       NODE_ENV: production
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
       MONGO_URL: mongodb://${MONGO_APP_USER}:${MONGO_APP_PASSWORD}@mongo:27017/${MONGO_DB_NAME:-interviewer_rk}?authSource=${MONGO_DB_NAME:-interviewer_rk}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
     depends_on:
       mongo:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - app_network
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ai-interview-worker
+    command: ["node", "workers/evaluation.worker.js"]
+    env_file:
+      - ./backend/.env
+    environment:
+      NODE_ENV: production
+      MONGO_URL: mongodb://${MONGO_APP_USER}:${MONGO_APP_PASSWORD}@mongo:27017/${MONGO_DB_NAME:-interviewer_rk}?authSource=${MONGO_DB_NAME:-interviewer_rk}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-3}
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      disable: true
     networks:
       - app_network
     restart: unless-stopped
@@ -87,6 +132,7 @@ services:
 
 volumes:
   mongo_data:
+  redis_data:
 
 networks:
   app_network:

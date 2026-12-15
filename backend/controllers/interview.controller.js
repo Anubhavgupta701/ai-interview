@@ -3,6 +3,21 @@ import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs"
 import { askAi } from "../services/openRouter.service.js";
 import User from "../models/user.models.js";
 import Interview from "../models/interview.model.js";
+import { CACHE_TTL, cacheKeys } from "../utils/cacheKeys.js";
+import { getOrSetCache, setCache, invalidateInterviewCaches } from "../services/cache.service.js";
+import {
+    createInterviewSession,
+    advanceInterviewSession,
+    updateInterviewSessionStatus,
+    recoverInterviewSession,
+    getActiveSession,
+} from "../services/session.service.js";
+import {
+    evaluateAnswerWithAi,
+    buildInterviewSummary,
+    evaluateAndFinalizeInterview,
+} from "../services/evaluation.service.js";
+import { enqueueEvaluationJob } from "../queues/evaluation.queue.js";
 
 export const analyzeResume = async (req, res) => {
     try {
@@ -176,6 +191,10 @@ Format:
             }))
         })
 
+        await createInterviewSession(newInterview);
+        await setCache(cacheKeys.interviewQuestions(newInterview._id), newInterview.questions, CACHE_TTL.INTERVIEW_QUESTIONS);
+        await invalidateInterviewCaches(String(user.id), null);
+
         res.json({
             interviewId: newInterview._id,
             creditsLeft: user.credits,
@@ -197,15 +216,21 @@ export const submitAnswer = async (req, res) => {
     try {
         const { interviewId, questionIndex, answer, timeTaken } = req.body;
         const interview = await Interview.findById(interviewId)
+        if (!interview || String(interview.userId) !== String(req.userId)) {
+            return res.status(404).json({ message: "Interview not found" });
+        }
         const question = interview.questions[questionIndex]
-
-
+        if (!question) {
+            return res.status(400).json({ message: "Invalid question index" });
+        }
 
         if (!answer) {
             question.score = 0;
-            question.feedback = "You did not submit an answer",
-                question.answer = "";
+            question.feedback = "You did not submit an answer";
+            question.answer = "";
             await interview.save();
+            await advanceInterviewSession(String(req.userId), String(interviewId), questionIndex);
+            await invalidateInterviewCaches(String(req.userId), String(interviewId));
 
             return res.json({
                 feedback: question.feedback
@@ -214,71 +239,18 @@ export const submitAnswer = async (req, res) => {
 
         if (timeTaken > question.timeLimit) {
             question.score = 0;
-            question.feedback = "Time limit Exceeded",
-                question.answer = answer;
+            question.feedback = "Time limit Exceeded";
+            question.answer = answer;
             await interview.save();
+            await advanceInterviewSession(String(req.userId), String(interviewId), questionIndex);
+            await invalidateInterviewCaches(String(req.userId), String(interviewId));
 
             return res.json({
                 feedback: question.feedback
             })
         }
 
-        const messages = [
-            {
-                role: "system",
-                content: `
-You are a professional human interviewer evaluating a candidate's answer in a real interview.
-
-Evaluate naturally and fairly, like a real person would.
-
-Score the answer in these areas (0 to 10):
-
-1. Confidence – Does the answer sound clear, confident, and well-presented?
-2. Communication – Is the language simple, clear, and easy to understand?
-3. Correctness – Is the answer accurate, relevant, and complete?
-
-Rules:
-- Be realistic and unbiased.
-- Do not give random high scores.
-- If the answer is weak, score low.
-- If the answer is strong and detailed, score high.
-- Consider clarity, structure, and relevance.
-
-Calculate:
-finalScore = average of confidence, communication, and correctness (rounded to nearest whole number).
-
-Feedback Rules:
-- Write natural human feedback.
-- 10 to 15 words only.
-- Sound like real interview feedback.
-- Can suggest improvement if needed.
-- Do NOT repeat the question.
-- Do NOT explain scoring.
-- Keep tone professional and honest.
-
-Return ONLY valid JSON in this format:
-
-{
-  "confidence": number,
-  "communication": number,
-  "correctness": number,
-  "finalScore": number,
-  "feedback": "short human feedback"
-}
-`
-            }
-            ,
-            {
-                role: "user",
-                content: `
-Question: ${question.question}
-Answer: ${answer}
-`
-            }
-        ];
-
-        const aiResponse = await askAi(messages)
-        const parsed = JSON.parse(aiResponse)
+        const parsed = await evaluateAnswerWithAi(question.question, answer);
 
         question.answer = answer;
         question.confidence = parsed.confidence;
@@ -288,6 +260,8 @@ Answer: ${answer}
         question.feedback = parsed.feedback;
 
         await interview.save();
+        await advanceInterviewSession(String(req.userId), String(interviewId), questionIndex);
+        await invalidateInterviewCaches(String(req.userId), String(interviewId));
 
         return res.status(200).json({ feedback: parsed.feedback })
 
@@ -306,50 +280,34 @@ export const finishInterview = async (req, res) => {
     try {
         const { interviewId } = req.body;
         const interview = await Interview.findById(interviewId)
-        if (!interview) return res.status(500).json({
+        if (!interview || String(interview.userId) !== String(req.userId)) return res.status(404).json({
             message: "Failed to find interview"
         })
 
-        const totalQuestions = interview.questions.length;
-        let totalScore = 0;
-        let totalConfidence = 0;
-        let totalCorrectness = 0;
-        let totalCommunication = 0;
+        const job = await enqueueEvaluationJob(interview._id, req.userId);
+        if (job) {
+            interview.status = "completed";
+            interview.evaluationStatus = "processing";
+            interview.evaluationJobId = String(job.id);
+            await interview.save();
+            await updateInterviewSessionStatus(String(req.userId), String(interview._id), "evaluating");
+            await invalidateInterviewCaches(String(req.userId), String(interview._id));
 
-        interview.questions.forEach((q) => {
-            totalScore += q.score || 0;
-            totalConfidence += q.confidence || 0;
-            totalCorrectness += q.communication || 0;
-            totalCommunication += q.correctness || 0;
+            const currentSummary = buildInterviewSummary(interview);
+            return res.status(202).json({
+                ...currentSummary,
+                interviewId: interview._id,
+                evaluationStatus: "processing",
+                jobId: String(job.id),
+            });
+        }
 
-        })
-
-        const finalScore = totalQuestions ? totalScore / totalQuestions : 0;
-        const avgConfidence = totalQuestions ? totalConfidence / totalQuestions : 0;
-        const avgCommunication = totalQuestions ? totalCommunication / totalQuestions : 0;
-        const avgCorrectness = totalQuestions ? totalCorrectness / totalQuestions : 0;
-
-        interview.finalScore= finalScore;
-        interview.status= "completed";
-        await interview.save();
-
-         return res.status(200).json({
-            finalScore:Number(finalScore.toFixed(1)),
-            confidence:Number(avgConfidence.toFixed(1)),
-            communication:Number(avgCommunication.toFixed(1)),
-            correctness:Number(avgCorrectness.toFixed(1)),
-            questionWiseScore: interview.questions.map((q)=>({
-                question: q.question,
-                feedback: q.feedback || "",
-                score: q.score || 0,
-                confidence: q.confidence || 0,
-                communication: q.communication || 0,
-                correctness: q.correctness || 0,
-
-            }))
-               
-            })
-
+        const { summary } = await evaluateAndFinalizeInterview(interview._id);
+        return res.status(200).json({
+            ...summary,
+            interviewId: interview._id,
+            evaluationStatus: "completed",
+        });
 
     } catch (error) {
          return res.status(500).json({
@@ -361,9 +319,17 @@ export const finishInterview = async (req, res) => {
 
 export const getMyInterviews=async(req,res)=>{
     try {
-        const interviews=await Interview.find({userId:req.userId})
-        .sort({createdAt: -1}).select("role experience mode finalScore status creditedAt");
-        return res.status(200).json(interviews);
+        const { data, cacheHit } = await getOrSetCache(
+            cacheKeys.userInterviews(req.userId),
+            CACHE_TTL.INTERVIEW_LIST,
+            async () =>
+                Interview.find({ userId: req.userId })
+                    .sort({ createdAt: -1 })
+                    .select("role experience mode finalScore status evaluationStatus createdAt")
+                    .lean()
+        );
+        res.setHeader("X-Cache", cacheHit ? "HIT" : "MISS");
+        return res.status(200).json(data);
     } catch (error) {
           return res.status(500).json({
                 message:    `failed o finish curentuser ${error}`
@@ -373,41 +339,132 @@ export const getMyInterviews=async(req,res)=>{
 
 export const getInterviewReport= async(req,res)=>{
     try {
-         const interview=await Interview.findById(req.params.id)
-         if(!interview){
-            return res.status(500).json({
+         const { data: interviewMeta } = await getOrSetCache(
+            cacheKeys.interviewReport(req.params.id),
+            CACHE_TTL.INTERVIEW_REPORT,
+            async () => {
+                const doc = await Interview.findById(req.params.id).lean();
+                if (!doc) return null;
+                return {
+                    userId: String(doc.userId),
+                    evaluationStatus: doc.evaluationStatus,
+                    ...buildInterviewSummary(doc),
+                };
+            }
+         );
+         if(!interviewMeta){
+            return res.status(404).json({
                 message:"failed to find interview"
             })
          }
-         const totalQuestions = interview.questions.length;
-         let totalCommunication=0;
-         let totalConfidence=0;
-         let totalCorrectness=0;
-         
-         interview.questions.forEach((q)=>{
-             totalConfidence += q.confidence || 0;
-            totalCorrectness += q.communication || 0;
-            totalCommunication += q.correctness || 0;
+         if (String(interviewMeta.userId) !== String(req.userId)) {
+            return res.status(403).json({ message: "Forbidden" });
+         }
 
-
-         })
-           const avgConfidence = totalQuestions ? totalConfidence / totalQuestions : 0;
-        const avgCommunication = totalQuestions ? totalCommunication / totalQuestions : 0;
-        const avgCorrectness = totalQuestions ? totalCorrectness / totalQuestions : 0;
-        const finalScore = interview.finalScore || (avgConfidence + avgCommunication + avgCorrectness) / 3;
-
-          return res.json({
-            finalScore:Number(finalScore.toFixed(1)),
-            confidence:Number(avgConfidence.toFixed(1)),
-            communication:Number(avgCommunication.toFixed(1)),
-            correctness:Number(avgCorrectness.toFixed(1)),
-            questionWiseScore: interview.questions});
-
-
-          
+         return res.json({
+            finalScore: interviewMeta.finalScore,
+            confidence: interviewMeta.confidence,
+            communication: interviewMeta.communication,
+            correctness: interviewMeta.correctness,
+            evaluationStatus: interviewMeta.evaluationStatus,
+            questionWiseScore: interviewMeta.questionWiseScore,
+         });
     } catch (error) {
           return res.status(500).json({
                 message:    `failed o get interview report ${error}`
             })
     }
 }
+
+export const getInterviewConfig = async (req, res) => {
+    try {
+        const { data, cacheHit } = await getOrSetCache(
+            cacheKeys.interviewConfig(),
+            CACHE_TTL.INTERVIEW_CONFIG,
+            async () => ({
+                modes: ["Technical", "HR"],
+                creditCostPerInterview: 50,
+                questionsPerInterview: 5,
+                difficulties: ["easy", "easy", "medium", "hard", "hard"],
+                timeLimitsSeconds: [60, 60, 90, 120, 120],
+            })
+        );
+        res.setHeader("X-Cache", cacheHit ? "HIT" : "MISS");
+        return res.status(200).json(data);
+    } catch (error) {
+        return res.status(500).json({ message: error.message });
+    }
+};
+
+export const getDashboardStats = async (req, res) => {
+    try {
+        const { data, cacheHit } = await getOrSetCache(
+            cacheKeys.dashboardStats(req.userId),
+            CACHE_TTL.DASHBOARD_STATS,
+            async () => {
+                const interviews = await Interview.find({ userId: req.userId }).select("mode status finalScore").lean();
+                const completed = interviews.filter((i) => i.status === "completed");
+                const avgScore = completed.length
+                    ? Number((completed.reduce((sum, i) => sum + (i.finalScore || 0), 0) / completed.length).toFixed(1))
+                    : 0;
+                return {
+                    totalInterviews: interviews.length,
+                    completedInterviews: completed.length,
+                    averageScore: avgScore,
+                    byMode: {
+                        Technical: interviews.filter((i) => i.mode === "Technical").length,
+                        HR: interviews.filter((i) => i.mode === "HR").length,
+                    },
+                };
+            }
+        );
+        res.setHeader("X-Cache", cacheHit ? "HIT" : "MISS");
+        return res.status(200).json(data);
+    } catch (error) {
+        return res.status(500).json({ message: error.message });
+    }
+};
+
+export const getInterviewSessionState = async (req, res) => {
+    try {
+        const { interviewId } = req.params;
+        const result = await recoverInterviewSession(String(req.userId), String(interviewId));
+        if (!result) {
+            return res.status(404).json({ message: "Interview session not found" });
+        }
+        return res.status(200).json(result);
+    } catch (error) {
+        return res.status(500).json({ message: error.message });
+    }
+};
+
+export const getActiveInterviewSession = async (req, res) => {
+    try {
+        const session = await getActiveSession(String(req.userId));
+        if (!session) {
+            return res.status(404).json({ message: "No active interview session" });
+        }
+        return res.status(200).json({ session });
+    } catch (error) {
+        return res.status(500).json({ message: error.message });
+    }
+};
+
+export const getEvaluationStatus = async (req, res) => {
+    try {
+        const interview = await Interview.findById(req.params.id).lean();
+        if (!interview || String(interview.userId) !== String(req.userId)) {
+            return res.status(404).json({ message: "Interview not found" });
+        }
+        return res.status(200).json({
+            interviewId: interview._id,
+            status: interview.status,
+            evaluationStatus: interview.evaluationStatus,
+            jobId: interview.evaluationJobId,
+            error: interview.evaluationError,
+            result: interview.evaluationStatus === "completed" ? buildInterviewSummary(interview) : null,
+        });
+    } catch (error) {
+        return res.status(500).json({ message: error.message });
+    }
+};

@@ -58,9 +58,9 @@ jobs:
       - name: Syntax-check server and modules
         run: |
           node --check server.js
-          for f in controllers/*.js dB/*.js midleware/*.js models/*.js routes/*.js services/*.js; do
+          node --check workers/evaluation.worker.js
+          for f in controllers/*.js dB/*.js midleware/*.js models/*.js queues/*.js routes/*.js services/*.js utils/*.js; do
             [ -e "$f" ] || continue
-            case "$f" in *-Anubhav.js) continue ;; esac
             node --check "$f"
           done
 

@@ -41,6 +41,19 @@ const interviewSchema = new mongoose.Schema({
         type:String,
         enum:["Incompleted","completed"],
         default:"Incompleted",
+    },
+    evaluationStatus:{
+        type:String,
+        enum:["pending","processing","completed","failed"],
+        default:"pending",
+    },
+    evaluationJobId:{
+        type:String,
+        default:null,
+    },
+    evaluationError:{
+        type:String,
+        default:null,
     }
 
 },{timestamps:true})

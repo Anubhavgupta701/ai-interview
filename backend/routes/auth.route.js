@@ -1,5 +1,6 @@
 import express from "express";
 import { googleSignIn, logout } from "../controllers/auth.controllers.js";
+import { authLimiter } from "../midleware/rateLimiter.js";
 const authRouter = express.Router();
 
 authRouter.route("/google")
@@ -9,7 +10,7 @@ authRouter.route("/google")
       message: "Use POST /api/auth/google to sign in with Google. GET is not supported.",
     });
   })
-  .post(googleSignIn);
+  .post(authLimiter, googleSignIn);
 
 authRouter.get("/logout",logout);
 
