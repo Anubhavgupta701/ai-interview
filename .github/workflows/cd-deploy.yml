@@ -16,7 +16,9 @@ concurrency:
 jobs:
   frontend-ci:
     uses: ./.github/workflows/ci-frontend.yml
-    secrets: inherit
+    secrets:
+      VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+      VITE_RAZORPAY_KEY_ID: ${{ secrets.VITE_RAZORPAY_KEY_ID }}
 
   backend-ci:
     uses: ./.github/workflows/ci-backend.yml

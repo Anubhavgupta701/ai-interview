@@ -13,6 +13,11 @@ on:
       - "frontend/**"
       - ".github/workflows/ci-frontend.yml"
   workflow_call:
+    secrets:
+      VITE_FIREBASE_API_KEY:
+        required: false
+      VITE_RAZORPAY_KEY_ID:
+        required: false
   workflow_dispatch:
 
 permissions:
