@@ -1,17 +1,15 @@
-
 import { initializeApp } from "firebase/app";
 import { getAuth, GoogleAuthProvider } from "firebase/auth";
 
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-  authDomain: "interviewerrk.firebaseapp.com",
-  projectId: "interviewerrk",
-  storageBucket: "interviewerrk.firebasestorage.app",
-  messagingSenderId: "363214809152",
-  appId: "1:363214809152:web:978499278a37d7a8b757a5"
+  apiKey: "AIzaSyBpvbu1QRYJ9Wk7weO79PYGx6QLy1Yvzlc",
+  authDomain: "tonal-card-3qvh5.firebaseapp.com",
+  projectId: "tonal-card-3qvh5",
+  storageBucket: "tonal-card-3qvh5.firebasestorage.app",
+  messagingSenderId: "302587073664",
+  appId: "1:302587073664:web:57fe8f40989632d853c265"
 };
 
-// Initialize Firebase
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const provider = new GoogleAuthProvider();
