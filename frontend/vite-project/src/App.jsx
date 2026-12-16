@@ -6,7 +6,7 @@ import Home from './pages/home.jsx'
 import Auth from './pages/Auth.jsx'
 import { setUserData } from './redux/userSlice.js'
 
-export const serverUrl = "http://localhost:8000"
+export const serverUrl = import.meta.env.VITE_SERVER_URL || "http://localhost:8000"
 
 
 function App() {
