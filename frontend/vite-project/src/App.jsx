@@ -4,6 +4,9 @@ import { useDispatch } from 'react-redux'
 import axios from 'axios'
 import Home from './pages/home.jsx'
 import Auth from './pages/Auth.jsx'
+import InterviewPage from './pages/InterviewPage.jsx'
+import InterviewHistory from './pages/InterviewHistory.jsx'
+import Pricing from './pages/pricing.jsx'
 import { setUserData } from './redux/userSlice.js'
 
 export const serverUrl = import.meta.env.VITE_SERVER_URL || "http://localhost:8000"
@@ -30,6 +33,9 @@ function App() {
 
       <Route path='/' element={<Home />} />
       <Route path='/auth' element={<Auth/>} />
+      <Route path='/interview' element={<InterviewPage />} />
+      <Route path='/history' element={<InterviewHistory />} />
+      <Route path='/pricing' element={<Pricing />} />
 
     </Routes>
   )

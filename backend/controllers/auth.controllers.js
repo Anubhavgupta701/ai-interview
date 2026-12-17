@@ -9,9 +9,11 @@ export const googleSignIn = async (req, res) => {
             user=await User.create({username: name, email});
         }
         let token=await genToken({id:user._id});
-    res.cookie("token",token,{
-        httpOnly:true,
-        maxAge:1000*60*60*24*7,
+    res.cookie("token", token, {
+      httpOnly: true,
+      secure: true,
+      sameSite: "none",
+      maxAge: 1000 * 60 * 60 * 24 * 7,
     });
     return res.status(200).json({success:true,message:"User signed in successfully",user,token});
 } catch (error) {
@@ -20,7 +22,7 @@ export const googleSignIn = async (req, res) => {
 
 export const logout = async (req, res) => {
     try{
-       await res.clearCookie("token");
+       res.clearCookie("token", { httpOnly: true, secure: true, sameSite: "none" });
          return res.status(200).json({success:true,message:"User logged out successfully"});
 
     }catch (error) {
