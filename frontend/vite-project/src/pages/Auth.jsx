@@ -1,5 +1,6 @@
 import React from "react";
 import { useDispatch } from "react-redux";
+import { useNavigate } from "react-router-dom";
 import { setUserData } from "../redux/userSlice.js";
 import { IoLogoIonitron } from "react-icons/io5";
 import { GiOverlordHelm } from "react-icons/gi";
@@ -12,6 +13,7 @@ import { serverUrl } from "../App.jsx";
 
 function Auth() {
   const dispatch = useDispatch();
+  const navigate = useNavigate();
   const handleGoogleSignIn = async () => {
     try {
       const response= await signInWithPopup(auth, provider);
@@ -20,6 +22,7 @@ function Auth() {
     let email = user.email;
     const result=await axios.post(`${serverUrl}/api/auth/google`,{name,email},{withCredentials:true});
     dispatch(setUserData(result.data.user));
+    navigate("/");
  
 
 
