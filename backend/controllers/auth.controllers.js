@@ -8,7 +8,7 @@ export const googleSignIn = async (req, res) => {
         if(!user){
             user=await User.create({username: name, email});
         }
-        let token=await genToken({id:user._id});
+        let token=await genToken(user._id);
     res.cookie("token", token, {
       httpOnly: true,
       secure: true,
